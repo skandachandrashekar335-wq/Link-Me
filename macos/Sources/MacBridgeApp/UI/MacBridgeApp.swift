@@ -408,6 +408,16 @@ final class BridgeDashboardViewModel: ObservableObject {
         }
 
         refreshRfcommDiagnostics()
+        Task { [weak self] in
+            // Resolve the controller address off the main thread once; QR pairing and
+            // the diagnostics card read the cached value instead of blocking on TCC.
+            let resolved = await Task.detached(priority: .utility) {
+                BluetoothAddressResolver.shared.resolveLocalBluetoothMacAddress()
+            }.value
+            guard let self else { return }
+            self.localBluetoothAddress = resolved ?? self.localBluetoothAddress
+            self.refreshRfcommDiagnostics()
+        }
         if peerPaired {
             Task { [weak self] in
                 await self?.autoDialPairedAndroid()
@@ -1417,7 +1427,8 @@ final class BridgeDashboardViewModel: ObservableObject {
             }
             let (uri, expires) = try await pairingFeature.beginPairingSession(
                 tcpPort: localListeningPort,
-                deviceName: preferences.normalizedAlias
+                deviceName: preferences.normalizedAlias,
+                bluetoothAddress: localBluetoothAddress
             )
             pairingUriString = uri.uriString
             pairingExpiresAt = expires

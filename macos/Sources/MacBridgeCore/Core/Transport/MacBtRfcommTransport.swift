@@ -161,7 +161,7 @@ public final class MacBtRfcommTransport: NSObject, IOBluetoothRFCOMMChannelDeleg
     public var diagnosticsSnapshot: RfcommDiagnostics {
         let channel = state.channel
         return RfcommDiagnostics(
-            localAddress: Self.hostBluetoothAddress(),
+            localAddress: BluetoothAddressResolver.shared.cachedAddressOnly(),
             listeningChannel: state.listeningChannel,
             isListening: state.listeningChannel != nil,
             isConnected: state.connected && channel?.isOpen() == true,

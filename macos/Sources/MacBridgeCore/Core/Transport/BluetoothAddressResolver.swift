@@ -43,6 +43,15 @@ public final class BluetoothAddressResolver: @unchecked Sendable {
         return nil
     }
 
+    /// Non-blocking accessor: returns only an already-resolved address, so callers
+    /// on the main thread (QR render, UI refresh) never wait on IOBluetooth or
+    /// `system_profiler`.
+    public func cachedAddressOnly() -> String? {
+        lock.lock()
+        defer { lock.unlock() }
+        return cachedAddress
+    }
+
     /// Test hook: clears the memoized result.
     public func resetCache() {
         lock.lock()

@@ -43,9 +43,13 @@ public actor PairingFeature {
         self.trustStore = trustStore
     }
 
+    /// - Parameter bluetoothAddress: Already-resolved local BT MAC (`AA:BB:...`).
+    ///   Callers pass a cached value; resolving IOBluetooth/`system_profiler` here
+    ///   would block the pairing flow (and any concurrent work) for seconds.
     public func beginPairingSession(
         tcpPort: UInt16 = 49152,
-        deviceName: String? = nil
+        deviceName: String? = nil,
+        bluetoothAddress: String? = nil
     ) throws -> (uri: PairingUriPayload, expiresAt: Date) {
         let identity = try identityManager.loadOrCreateIdentity()
         let session = PairingCrypto()
@@ -59,7 +63,7 @@ public actor PairingFeature {
             bleServiceUuid: PairingUriPayload.defaultBleServiceUuid,
             lanHost: Self.localLanIPv4Address(),
             deviceName: deviceName ?? Host.current().localizedName,
-            btAddress: MacBtRfcommTransport.hostBluetoothAddress()
+            btAddress: bluetoothAddress
         )
         let expiresAt = session.createdAt.addingTimeInterval(PairingCrypto.sessionTtlSeconds)
         return (uri, expiresAt)

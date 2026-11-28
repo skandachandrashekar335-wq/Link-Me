@@ -659,9 +659,27 @@ private fun HomeTabContent(
                         fontFamily = FontFamily.Monospace,
                         color = pal.onSurface
                     )
+                    Text(
+                        "Local BT MAC: ${radioDiagnostics.localBtAddress ?: "unresolved"}",
+                        fontSize = 11.sp,
+                        fontFamily = FontFamily.Monospace,
+                        color = pal.onSurface
+                    )
+                    Text(
+                        "RFCOMM: ${radioDiagnostics.rfcommState}",
+                        fontSize = 11.sp,
+                        fontFamily = FontFamily.Monospace,
+                        color = pal.onSurface
+                    )
+                    Text(
+                        "Active Transport: ${radioDiagnostics.activeTransport}",
+                        fontSize = 11.sp,
+                        fontFamily = FontFamily.Monospace,
+                        color = pal.onSurface
+                    )
                     HorizontalDivider(thickness = 1.dp, color = pal.outlineVariant, modifier = Modifier.padding(vertical = 4.dp))
                     Text(
-                        "LAST 10 WIRE EVENTS",
+                        "LAST 15 WIRE EVENTS",
                         fontSize = 9.sp,
                         fontFamily = FontFamily.Monospace,
                         fontWeight = FontWeight.Bold,
@@ -675,7 +693,7 @@ private fun HomeTabContent(
                             color = pal.secondaryText
                         )
                     } else {
-                        radioDiagnostics.lastWireEvents.take(10).forEach { line ->
+                        radioDiagnostics.lastWireEvents.take(15).forEach { line ->
                             Text(
                                 text = line,
                                 fontSize = 10.sp,

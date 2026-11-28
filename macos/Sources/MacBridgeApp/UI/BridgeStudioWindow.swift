@@ -1210,8 +1210,14 @@ struct BridgeStudioWindow: View {
                 diagMiniTile("Wi-Fi mTLS", "\(viewModel.wifiMtlsStatus) (:\(viewModel.localListeningPort))")
             }
 
+            HStack(spacing: 10) {
+                diagMiniTile("Local Bluetooth MAC", viewModel.localBluetoothAddress ?? "Unresolved")
+                diagMiniTile("RFCOMM Server", viewModel.rfcommDiagnosticsState.listeningLabel)
+                diagMiniTile("Active Transport", viewModel.activeTransportLabel)
+            }
+
             VStack(alignment: .leading, spacing: 4) {
-                Text("LAST 10 WIRE EVENTS")
+                Text("LAST 15 WIRE EVENTS")
                     .font(.system(size: 9, weight: .bold, design: .monospaced))
                     .foregroundStyle(pal.secondaryText)
                 if events.isEmpty {
@@ -1285,6 +1291,10 @@ struct BridgeStudioWindow: View {
                 diagRow("GATT Subscribers", "\(viewModel.peripheralDiagnostics.subscribedCentralsCount) connected")
                 diagRow("Bluetooth L2CAP CoC PSM", viewModel.peripheralDiagnostics.l2capPsm.map { "\($0)" } ?? "Pending")
                 diagRow("Pairing TCP Listener Port", ":\(viewModel.localListeningPort)")
+                diagRow("Local Bluetooth MAC", viewModel.localBluetoothAddress ?? "Unresolved (check Bluetooth permission)")
+                diagRow("RFCOMM SDP Listener", "\(viewModel.rfcommDiagnosticsState.listeningLabel) • \(viewModel.rfcommDiagnosticsState.serviceName)")
+                diagRow("RFCOMM Last Error", viewModel.rfcommDiagnosticsState.lastError ?? "None")
+                diagRow("Active Transport", viewModel.activeTransportLabel)
                 diagRow("Keychain Cert SHA-256", viewModel.localCertFingerprint.isEmpty ? "Unavailable" : viewModel.localCertFingerprint)
                 diagRow("Peer E2EE Session", viewModel.peerPaired ? "ChaCha20-Poly1305 + X25519 Pin Active" : "Not Paired")
             }

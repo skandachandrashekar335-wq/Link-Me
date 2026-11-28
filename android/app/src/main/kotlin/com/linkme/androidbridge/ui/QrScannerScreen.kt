@@ -48,6 +48,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -75,6 +76,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -139,6 +141,7 @@ fun QrScannerScreen(
     val scope = rememberCoroutineScope()
     val pairingStatus by BridgeActivityHub.pairingStatus.collectAsState()
     val pairingTrace by BridgeActivityHub.pairingTrace.collectAsState()
+    val radioDiagnostics by BridgeActivityHub.radioDiagnostics.collectAsState()
 
     var hasCameraPermission by remember {
         mutableStateOf(
@@ -653,6 +656,29 @@ fun QrScannerScreen(
                             fontFamily = FontFamily.Monospace,
                             color = if (pairingTrace.errorMessage != null) Color(0xFFFF453A) else pal.secondaryAccent
                         )
+                        HorizontalDivider(thickness = 1.dp, color = pal.outlineVariant, modifier = Modifier.padding(vertical = 2.dp))
+                        Text(
+                            text = "BT MAC: ${radioDiagnostics.localBtAddress ?: "unresolved"} • RFCOMM: ${radioDiagnostics.rfcommState}",
+                            fontSize = 9.sp,
+                            fontFamily = FontFamily.Monospace,
+                            color = pal.secondaryText
+                        )
+                        Text(
+                            text = "Transport: ${radioDiagnostics.activeTransport} • BLE: ${radioDiagnostics.bleLinkState}",
+                            fontSize = 9.sp,
+                            fontFamily = FontFamily.Monospace,
+                            color = pal.secondaryText
+                        )
+                        if (radioDiagnostics.lastWireEvents.isNotEmpty()) {
+                            Text(
+                                text = radioDiagnostics.lastWireEvents.first(),
+                                fontSize = 9.sp,
+                                fontFamily = FontFamily.Monospace,
+                                color = pal.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
                     }
 
                     Text(

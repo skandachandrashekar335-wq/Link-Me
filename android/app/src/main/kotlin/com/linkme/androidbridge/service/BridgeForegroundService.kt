@@ -407,18 +407,36 @@ class BridgeForegroundService : Service() {
                 serviceScope.launch { runCatching { routeInboundFrame(frame) } }
             }
             rfcomm.onConnected = {
+                BridgeActivityHub.updateRadioDiagnostics(
+                    rfcommState = "Connected",
+                    activeTransport = "Bluetooth RFCOMM",
+                    localBtAddress = rfcomm.localAdapterAddress
+                )
                 BridgeActivityHub.updateConnectionState(bleConnected = true)
                 if (store.allPeers().isNotEmpty()) {
                     serviceScope.launch { emitImmediateTelemetry() }
                 }
             }
             rfcomm.onDisconnected = {
+                BridgeActivityHub.updateRadioDiagnostics(
+                    rfcommState = rfcomm.serverStatus.value,
+                    activeTransport = if (wifiTlsClient != null) "Wi-Fi mTLS" else "Disconnected"
+                )
                 BridgeActivityHub.updateConnectionState(
                     bleConnected = peripheral.isClientConnected || gattClient.isConnected
                 )
             }
             rfcomm.onDiagnostic = { event ->
                 BridgeActivityHub.appendWireEvent(event)
+            }
+            BridgeActivityHub.updateRadioDiagnostics(
+                localBtAddress = rfcomm.localAdapterAddress,
+                rfcommState = rfcomm.serverStatus.value
+            )
+            serviceScope.launch {
+                rfcomm.serverStatus.collect { status ->
+                    BridgeActivityHub.updateRadioDiagnostics(rfcommState = status)
+                }
             }
             serviceScope.launch {
                 gattClient.diagnostics.collect { diag ->
@@ -446,7 +464,10 @@ class BridgeForegroundService : Service() {
                                 client.connect(host, port)
                                 wifiTlsClient = client
                                 BridgeActivityHub.updateConnectionState(wifiActive = true)
-                                BridgeActivityHub.updateRadioDiagnostics(wifiMtlsState = "Connected to $host:$port")
+                                BridgeActivityHub.updateRadioDiagnostics(
+                                    wifiMtlsState = "Connected to $host:$port",
+                                    activeTransport = "Wi-Fi mTLS"
+                                )
                                 BridgeActivityHub.appendWireEvent("Wi-Fi mTLS Connected $host:$port")
                                 transport.markWifiUpgradeReady()
                             }.onFailure { err ->
@@ -562,6 +583,40 @@ class BridgeForegroundService : Service() {
                             }
                         }.onFailure { err ->
                             BridgeActivityHub.appendWireEvent("PAIR_TCP_FALLBACK(${err.message ?: "off-lan"})")
+                        }
+                    }
+                }
+                // USB ADB path: the Mac runs `adb reverse tcp:P tcp:P`, so dialling the phone's
+                // own 127.0.0.1:P lands on the Mac listener with zero network configuration.
+                if (tcpPort > 0) {
+                    serviceScope.launch {
+                        runCatching {
+                            Socket().use { sock ->
+                                sock.soTimeout = 4000
+                                sock.connect(InetSocketAddress("127.0.0.1", tcpPort), 1200)
+                                BridgeActivityHub.updatePairingTrace(
+                                    step = 3,
+                                    statusText = "USB ADB Bridge (127.0.0.1:$tcpPort) — Awaiting PAIR_ACK...",
+                                    errorMessage = null
+                                )
+                                val out = sock.getOutputStream()
+                                out.write(FrameEncoder.encode(commitFrame))
+                                out.flush()
+                                BridgeActivityHub.updateRadioDiagnostics(activeTransport = "USB Bridge")
+                                val buf = ByteArray(16_384)
+                                val read = runCatching { sock.getInputStream().read(buf) }.getOrDefault(-1)
+                                if (read > 0) {
+                                    val decoder = com.linkme.androidbridge.core.protocol.FrameDecoder()
+                                    decoder.append(buf.copyOf(read))
+                                    for (replyFrame in decoder.drainFrames()) {
+                                        routeInboundFrame(replyFrame)
+                                    }
+                                }
+                            }
+                        }.onFailure { err ->
+                            BridgeActivityHub.appendWireEvent(
+                                "PAIR_USB_BRIDGE_UNAVAILABLE(${err.message ?: "no adb reverse"})"
+                            )
                         }
                     }
                 }
@@ -906,7 +961,10 @@ class BridgeForegroundService : Service() {
                                 client.connect(hostHint, wake.servicePort)
                                 wifiTlsClient = client
                                 BridgeActivityHub.updateConnectionState(wifiActive = true)
-                                BridgeActivityHub.updateRadioDiagnostics(wifiMtlsState = "Connected to $hostHint:${wake.servicePort}")
+                                BridgeActivityHub.updateRadioDiagnostics(
+                                    wifiMtlsState = "Connected to $hostHint:${wake.servicePort}",
+                                    activeTransport = "Wi-Fi mTLS"
+                                )
                                 BridgeActivityHub.appendWireEvent("Wi-Fi mTLS Connected $hostHint:${wake.servicePort}")
                             }.onFailure { err ->
                                 wifiTlsClient = null

@@ -204,6 +204,9 @@ final class BridgeDashboardViewModel: ObservableObject {
     @Published var localCertFingerprint: String = ""
     @Published var localListeningPort: UInt16 = 49152
     @Published var loopbackDiagnosticsResult: String?
+    @Published var rfcommDiagnosticsState = RfcommDiagnostics()
+    @Published var localBluetoothAddress: String?
+    @Published var activeTransportLabel: String = "Disconnected"
 
     private var pendingPingStartByNonce: [String: Date] = [:]
     private static let diagTimeFormatter: DateFormatter = {
@@ -404,6 +407,14 @@ final class BridgeDashboardViewModel: ObservableObject {
             peerName = "No Device Paired"
         }
 
+        refreshRfcommDiagnostics()
+        if peerPaired {
+            Task { [weak self] in
+                await self?.autoDialPairedAndroid()
+                self?.raceTransportPaths()
+            }
+        }
+
         UNUserNotificationCenter.current().setNotificationCategories([
             MacNotificationManager.makeNotificationCategory()
         ])
@@ -489,6 +500,73 @@ final class BridgeDashboardViewModel: ObservableObject {
         }
     }
 
+    func refreshRfcommDiagnostics() {
+        rfcommDiagnosticsState = rfcommTransport.diagnosticsSnapshot
+        localBluetoothAddress = rfcommDiagnosticsState.localAddress
+        if rfcommTransport.isConnected {
+            activeTransportLabel = TransportPathKind.bluetoothRfcomm.displayName
+        } else if wifiTlsClient != nil || wifiTlsServer?.hasActiveClients == true {
+            activeTransportLabel = TransportPathKind.wifiMtls.displayName
+        } else {
+            activeTransportLabel = "Disconnected"
+        }
+    }
+
+    private func autoDialPairedAndroid() async {
+        guard !rfcommTransport.isConnected else { return }
+        let started = rfcommTransport.connectToPairedAndroidDevices()
+        recordWireEvent(started
+            ? "RFCOMM: Auto-dial to bonded Android started"
+            : "RFCOMM: No bonded Android device to dial")
+        refreshRfcommDiagnostics()
+    }
+
+    /// Races RFCOMM, Wi-Fi mTLS and USB-ADB paths in parallel and keeps the first live link.
+    func raceTransportPaths() {
+        let attempts = makeTransportAttempts()
+        Task { [weak self] in
+            let outcome = await TransportPathRacer().race(attempts, overallTimeout: 8)
+            guard let self else { return }
+            await MainActor.run {
+                if let outcome {
+                    self.activeTransportLabel = outcome.kind.displayName
+                    self.latencyMs = outcome.latencyMs
+                    self.recordWireEvent("RACE_WIN \(outcome.kind.rawValue) (\(outcome.latencyMs)ms)")
+                } else {
+                    self.recordWireEvent("RACE_TIMEOUT — no transport path reachable")
+                }
+                self.refreshRfcommDiagnostics()
+            }
+        }
+    }
+
+    private func makeTransportAttempts() -> [TransportPathAttempt] {
+        let rfcomm = rfcommTransport
+        let port = localListeningPort
+        let wifiReady = wifiTlsClient != nil || wifiTlsServer?.hasActiveClients == true
+        return [
+            TransportPathAttempt(kind: .bluetoothRfcomm) {
+                let start = Date()
+                guard rfcomm.connectToPairedAndroidDevices() else { return nil }
+                for _ in 0..<50 {
+                    if rfcomm.isConnected {
+                        return Int(Date().timeIntervalSince(start) * 1000)
+                    }
+                    try? await Task.sleep(for: .milliseconds(100))
+                }
+                return nil
+            },
+            TransportPathAttempt(kind: .wifiMtls) {
+                wifiReady ? 5 : nil
+            },
+            TransportPathAttempt(kind: .usbBridge) {
+                guard UsbAdbBridge.isReady() else { return nil }
+                let configured = UsbAdbBridge.ensureReverse(port: port)
+                return configured > 0 ? 2 : nil
+            }
+        ]
+    }
+
     var bleLinkSummary: String {
         if peripheralDiagnostics.subscribedCentralsCount > 0 || bleCentralManager?.isConnected == true {
             return "GATT Connected + CCCD Ready"
@@ -504,7 +582,7 @@ final class BridgeDashboardViewModel: ObservableObject {
                 merged.append(item)
             }
         }
-        return Array(merged.prefix(10))
+        return Array(merged.prefix(15))
     }
 
     func copyDiagnosticsToClipboard() {
@@ -516,6 +594,9 @@ final class BridgeDashboardViewModel: ObservableObject {
         BLE Radio State: \(peripheralDiagnostics.radioStateLabel)
         BLE Link: \(bleLinkSummary)
         Wi-Fi mTLS: \(wifiMtlsStatus) (Pairing TCP :\(localListeningPort))
+        Local BT MAC: \(localBluetoothAddress ?? "unresolved")
+        RFCOMM: \(rfcommDiagnosticsState.listeningLabel) • Connected=\(rfcommDiagnosticsState.isConnected)
+        Active Transport: \(activeTransportLabel)
         Peer: \(peerName) • Paired=\(peerPaired) • Latency=\(latencyMs.map { "\($0)ms" } ?? "--")
         Last Wire Events:
         \(events)

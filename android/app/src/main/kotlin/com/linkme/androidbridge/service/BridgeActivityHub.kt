@@ -88,18 +88,24 @@ data class RadioDiagnosticsUiState(
     val bleRadioState: String = "Unknown",
     val bleLinkState: String = "Idle",
     val wifiMtlsState: String = "Standby",
+    val localBtAddress: String? = null,
+    val rfcommState: String = "Off",
+    val activeTransport: String = "Disconnected",
     val lastWireEvents: List<String> = emptyList(),
     val pingStatusText: String? = null
 ) {
     fun formatCopyableReport(peerName: String, latencyMs: Int?): String {
-        val events = if (lastWireEvents.isEmpty()) "(none)" else lastWireEvents.take(10).joinToString("\n")
+        val events = if (lastWireEvents.isEmpty()) "(none)" else lastWireEvents.take(15).joinToString("\n")
         return buildString {
             appendLine("Link-Me Connection Diagnostics (Android)")
             appendLine("Peer: $peerName • Latency: ${latencyMs?.let { "${it}ms" } ?: "--"}")
+            appendLine("Local BT MAC: ${localBtAddress ?: "unresolved"}")
+            appendLine("RFCOMM: $rfcommState")
+            appendLine("Active Transport: $activeTransport")
             appendLine("BLE Radio State: $bleRadioState")
             appendLine("BLE Link: $bleLinkState")
             appendLine("Wi-Fi mTLS: $wifiMtlsState")
-            appendLine("Last 10 Wire Events:")
+            appendLine("Last 15 Wire Events:")
             append(events)
         }
     }
@@ -339,6 +345,9 @@ object BridgeActivityHub {
         bleRadioState: String? = null,
         bleLinkState: String? = null,
         wifiMtlsState: String? = null,
+        localBtAddress: String? = null,
+        rfcommState: String? = null,
+        activeTransport: String? = null,
         pingStatusText: String? = null,
         clearPingStatus: Boolean = false
     ) {
@@ -348,6 +357,9 @@ object BridgeActivityHub {
                 bleRadioState = bleRadioState ?: cur.bleRadioState,
                 bleLinkState = bleLinkState ?: cur.bleLinkState,
                 wifiMtlsState = wifiMtlsState ?: cur.wifiMtlsState,
+                localBtAddress = localBtAddress ?: cur.localBtAddress,
+                rfcommState = rfcommState ?: cur.rfcommState,
+                activeTransport = activeTransport ?: cur.activeTransport,
                 pingStatusText = when {
                     clearPingStatus -> null
                     pingStatusText != null -> pingStatusText

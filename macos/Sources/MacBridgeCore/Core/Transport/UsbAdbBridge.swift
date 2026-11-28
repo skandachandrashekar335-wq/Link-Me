@@ -22,6 +22,8 @@ public enum UsbAdbBridge {
     public static let candidatePaths: [String] = [
         "/opt/homebrew/bin/adb",
         "/usr/local/bin/adb",
+        "/opt/homebrew/share/android-commandlinetools/platform-tools/adb",
+        "/usr/local/share/android-commandlinetools/platform-tools/adb",
         "\(NSHomeDirectory())/Library/Android/sdk/platform-tools/adb"
     ]
 

@@ -798,12 +798,13 @@ struct BridgeStudioWindow: View {
                         }
                         .buttonStyle(.bordered)
                         Spacer()
-                        Button("Confirm & Trust") {
-                            viewModel.confirmPairing()
-                        }
-                        .buttonStyle(.borderedProminent)
-                        .tint(pal.primaryAccent)
-                        .disabled(viewModel.pendingApproval == nil)
+                        // No manual trust button: the phone proves the code by typing it, and
+                        // its PAIR_COMMIT is what makes the Mac save the peer.
+                        Text(viewModel.pendingApproval == nil
+                             ? "Waiting for the phone…"
+                             : "Waiting for the code on the phone…")
+                            .font(.system(size: 11, design: .monospaced))
+                            .foregroundStyle(pal.secondaryText)
                     }
                 }
                 .padding(18)

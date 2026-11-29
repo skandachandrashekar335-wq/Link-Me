@@ -1,4 +1,3 @@
-import CoreImage
 import CryptoKit
 import Darwin
 import Foundation
@@ -147,6 +146,18 @@ public actor PairingFeature {
         return (peer, ack)
     }
 
+    /// Keeps one live pairing session available so a phone that opens the Bluetooth link can
+    /// negotiate a fresh SAS without any QR hand-off. Expired sessions are replaced.
+    @discardableResult
+    public func ensureFreshSession(now: Date = Date()) -> Bool {
+        if let session = activeSession, !session.isExpired(at: now) {
+            return true
+        }
+        activeSession = PairingCrypto()
+        pendingApproval = nil
+        return true
+    }
+
     public func hasActivePairingWindow(at date: Date = Date()) -> Bool {
         guard let session = activeSession else { return false }
         return !session.isExpired(at: date)
@@ -164,8 +175,9 @@ public actor PairingFeature {
             platform: "macos",
             ephemeralPublicKey: session.publicKeyBase64Url,
             spkiSha256: identity.certificateSha256Hex,
-            protocolVersion: 2,
+            protocolVersion: 3,
             pairToken: session.pairToken,
+            nonce: session.nonce.hexString,
             batteryLevel: battery.level ?? 100,
             isCharging: battery.isCharging
         )
@@ -332,16 +344,6 @@ public actor PairingFeature {
                 connection.cancel()
             }
         }
-    }
-
-    public static func generateQRCodeCIImage(from uri: String) -> CIImage? {
-        guard let data = uri.data(using: .utf8),
-              let filter = CIFilter(name: "CIQRCodeGenerator") else {
-            return nil
-        }
-        filter.setValue(data, forKey: "inputMessage")
-        filter.setValue("M", forKey: "inputCorrectionLevel")
-        return filter.outputImage?.transformed(by: CGAffineTransform(scaleX: 10, y: 10))
     }
 
     public static func localLanIPv4Address() -> String? {

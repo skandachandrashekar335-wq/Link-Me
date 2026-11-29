@@ -54,6 +54,23 @@ Rules that follow from this:
 If `verifyPlayProtectCompliance` fails, remove the offending manifest entry or move the capability to
 Shizuku. Never delete, relax or bypass the task, and never re-tag a release that failed the gate.
 
+### Pairing (Bluetooth code handshake, no QR)
+
+Pairing is a single deterministic link, and the camera is gone for good:
+
+1. The Mac advertises its GATT service (`414D0001-…`) with its alias; the phone scans for it in
+   `PairingGattClient` and lists the Macs it can see.
+2. The phone (GATT client) writes `PAIR_HELLO` and the Mac answers with its own `PAIR_HELLO` carrying
+   the session `nonce`. Both sides derive the same 6-digit SAS from X25519 + HKDF.
+3. The Mac displays the code; the user types it on the phone. Only a matching code releases
+   `PAIR_COMMIT`, which the Mac verifies with `sasMacHex` before trusting the peer and answering
+   `PAIR_ACK`.
+
+Rules: never reintroduce a QR/CameraX scanner, never add a second APK, and never bring back the old
+"PAIR_HELLO over the phone's peripheral + LAN TCP + RFCOMM + USB adb-reverse" fallback ladder — it
+raced four transports and surfaced only a 20 s timeout. Pairing state lives in `PairingScreen.kt` /
+`PairingGattClient.kt` (Android) and `PairingFeature.swift` / `PairingView.swift` (macOS).
+
 ---
 
 ## 5. Development & Verification Guide

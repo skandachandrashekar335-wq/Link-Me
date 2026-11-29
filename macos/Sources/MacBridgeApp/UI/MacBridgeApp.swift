@@ -193,7 +193,7 @@ final class BridgeDashboardViewModel: ObservableObject {
     @Published var pairingExpiresAt: Date = Date().addingTimeInterval(300)
     @Published var pendingApproval: PendingPairingApproval?
     @Published var pairingStep: Int = 1
-    @Published var pairingStepMessage: String = "Show QR code for AndroidBridge to scan"
+    @Published var pairingStepMessage: String = "Waiting for a phone to connect over Bluetooth…"
     @Published var statusBanner: String?
 
     // Diagnostics & real hardware state
@@ -957,18 +957,35 @@ final class BridgeDashboardViewModel: ObservableObject {
     }
 
     private func processIncomingPairHello(_ hello: PairHelloPayload) async {
-        if let approval = try? await pairingFeature.handleIncomingPairHello(hello) {
-            pendingApproval = approval
-            statusBanner = "Verify 6-digit SAS: \(approval.sasCode)"
-            appendActivity(
-                BridgeActivityRecord(
-                    category: .system,
-                    title: "Pairing Request Received",
-                    detail: "\(hello.deviceName) • SAS \(approval.sasCode)",
-                    badgeText: "SAS Ready"
-                )
-            )
+        // A request carries no nonce; the Mac's reply carries the session nonce so the phone
+        // can derive the identical 6-digit code locally.
+        let isReplyToPhone = hello.nonce != nil
+        if !isReplyToPhone {
+            await pairingFeature.ensureFreshSession()
         }
+        guard let approval = try? await pairingFeature.handleIncomingPairHello(hello) else {
+            recordWireEvent("PAIR_HELLO rejected (no active session)")
+            return
+        }
+        pendingApproval = approval
+        pairingStep = 3
+        pairingStepMessage = "Enter \(approval.sasCode) on \(hello.deviceName)"
+        statusBanner = "Pairing code \(approval.sasCode) — type it on \(hello.deviceName)"
+        appendActivity(
+            BridgeActivityRecord(
+                category: .system,
+                title: "Pairing Request Received",
+                detail: "\(hello.deviceName) • SAS \(approval.sasCode)",
+                badgeText: "SAS Ready"
+            )
+        )
+        guard !isReplyToPhone,
+              let reply = try? await pairingFeature.buildMacPairHello(deviceName: preferences.normalizedAlias),
+              let replyData = try? JSONEncoder().encode(reply),
+              let replyFrame = try? WireFrame(messageType: .pairHello, sequenceId: 2, payload: replyData) else {
+            return
+        }
+        blePeripheralManager?.sendFrame(replyFrame)
     }
 
     private func handleInboundFrame(_ frame: WireFrame) async {
@@ -1406,8 +1423,7 @@ final class BridgeDashboardViewModel: ObservableObject {
     }
 
     func refreshPairingSession() async {
-        do {
-            if let boundPort = try? await pairingFeature.ensureTemporaryListener(
+        if let boundPort = try? await pairingFeature.ensureTemporaryListener(
                 onReadyPort: { [weak self] port in
                     Task { @MainActor [weak self] in
                         self?.localListeningPort = port
@@ -1425,26 +1441,15 @@ final class BridgeDashboardViewModel: ObservableObject {
             ) {
                 localListeningPort = boundPort
             }
-            let (uri, expires) = try await pairingFeature.beginPairingSession(
-                tcpPort: localListeningPort,
-                deviceName: preferences.normalizedAlias,
-                bluetoothAddress: localBluetoothAddress
-            )
-            pairingUriString = uri.uriString
-            pairingExpiresAt = expires
+            // No QR hand-off: the Mac keeps a live session and answers any phone that opens
+            // the Bluetooth pairing link, so the code can be typed straight from this screen.
+            await pairingFeature.ensureFreshSession()
+            bleCentralManager?.stopPairingDiscovery()
+            pairingUriString = ""
+            pairingExpiresAt = Date().addingTimeInterval(PairingCrypto.sessionTtlSeconds)
             pendingApproval = nil
             pairingStep = 1
-            pairingStepMessage = "QR ready — Scanning BLE & Wi-Fi for Android..."
-            if let macHello = try? await pairingFeature.buildMacPairHello(deviceName: preferences.normalizedAlias),
-               let helloData = try? JSONEncoder().encode(macHello),
-               let helloFrame = try? WireFrame(messageType: .pairHello, sequenceId: 1, payload: helloData) {
-                bleCentralManager?.startPairingDiscovery(pairToken: uri.pairToken) {
-                    helloFrame
-                }
-            }
-        } catch {
-            statusBanner = "Failed to initialize pairing"
-        }
+            pairingStepMessage = "Waiting for a phone to connect over Bluetooth…"
     }
 
     func startPairingFlow(inStudioWindow: Bool = false) {

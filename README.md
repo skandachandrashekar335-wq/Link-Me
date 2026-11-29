@@ -33,7 +33,7 @@ DORMANT_BLE ──(BLE wake / local event)──▶ HANDSHAKE_WAKE ──(mDNS +
 
 ## Security Guarantees
 
-1. **Out-of-Band Curve25519 QR Pairing + 6-Digit SAS:** Ephemeral X25519 keypairs (5-minute TTL) + `HKDF-SHA256("AndroMac-Pairing-v1")` derive both a 6-digit Short Authentication String (SAS) for human MITM verification and a 32-byte `sharedBleSecret`.
+1. **Bluetooth Curve25519 Pairing + 6-Digit SAS:** Your Mac appears in the phone's nearby list over BLE; ephemeral X25519 keypairs (5-minute TTL) + `HKDF-SHA256("AndroMac-Pairing-v1")` derive both a 6-digit Short Authentication String (SAS), shown on the Mac and typed on the phone, and a 32-byte `sharedBleSecret`. No QR code and no camera permission.
 2. **Hardware-Backed Identity & mTLS 1.3 Certificate Pinning:** Both devices generate local P-256 keypairs and 10-year self-signed X.509 certificates stored in **macOS Keychain** (`kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly`) and **Android Keystore**. Peer fingerprints are stored in `TrustStore` (AES-256-GCM Keystore-encrypted on Android) and verified in constant time; public CA trust stores are bypassed.
 3. **15-Minute Rotating BLE Privacy Beacons:** `HMAC-SHA256(sharedBleSecret, uint64_be(floor(unix_ts / 900)))[0..<8]` prevents passive BLE tracking while allowing `±1` bucket (`±15 min`) clock-skew verification.
 4. **Framed Binary Protocol & Anti-Replay:** Every frame enforces `Magic == 0x414D`, `Version == 0x01`, `MsgType in 0x01...0x09`, `PayloadLength <= 1 MB`, and a 64-bit sliding `ReplayGuard` window.
@@ -85,7 +85,7 @@ Release `.dmg` builds produced in CI are **ad-hoc signed** (`codesign --sign -`)
 To prevent Google Play Protect Enhanced Fraud Protection from blocking sideloads on Samsung and Android 14–16 devices, the core app does **not** declare `BIND_NOTIFICATION_LISTENER_SERVICE`:
 
 1. **Core App (`AndroidBridge-v1.1.0.apk`) — 100% Play-Protect Clean:**
-   Install directly on your phone (supports BLE discovery, QR pairing, Universal Clipboard Sync, File Beam up to 4.0 GB over mTLS 1.3, battery telemetry, and Ring My Phone), or install via ADB:
+   Install directly on your phone (supports BLE discovery, code-based pairing, Universal Clipboard Sync, File Beam up to 4.0 GB over mTLS 1.3, battery telemetry, and Ring My Phone), or install via ADB:
    ```bash
    adb install -r AndroidBridge-v1.1.0.apk
    ```

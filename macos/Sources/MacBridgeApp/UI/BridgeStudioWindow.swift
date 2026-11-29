@@ -683,7 +683,7 @@ struct BridgeStudioWindow: View {
                         .font(.system(size: 22, weight: .bold))
                 }
                 Spacer()
-                Button("Regenerate QR") {
+                Button("Restart Pairing") {
                     Task { await viewModel.refreshPairingSession() }
                 }
                 .buttonStyle(.bordered)
@@ -695,7 +695,7 @@ struct BridgeStudioWindow: View {
                     HStack {
                         HStack(spacing: 6) {
                             Circle().fill(pal.secondaryAccent).frame(width: 7, height: 7)
-                            Text("Waiting for Android scan...")
+                            Text(viewModel.pendingApproval != nil ? "Phone linked — verify the code" : "Waiting for your phone…")
                                 .font(.system(size: 11, weight: .medium))
                         }
                         Spacer()
@@ -704,22 +704,22 @@ struct BridgeStudioWindow: View {
                             .foregroundStyle(pal.secondaryText)
                     }
 
-                    if let img = PairingView.makeQRNSImage(from: viewModel.pairingUriString) {
-                        Image(nsImage: img)
-                            .interpolation(.none)
-                            .resizable()
-                            .scaledToFit()
-                            .frame(width: 210, height: 210)
-                            .padding(14)
-                            .background(RoundedRectangle(cornerRadius: 16).fill(Color.white))
-                    } else {
+                    ZStack {
                         RoundedRectangle(cornerRadius: 16)
                             .fill(pal.surfaceLow)
                             .frame(width: 210, height: 210)
+                        VStack(spacing: 10) {
+                            Image(systemName: "dot.radiowaves.left.and.right")
+                                .font(.system(size: 44, weight: .light))
+                                .foregroundStyle(pal.primaryAccent)
+                            Text("Bluetooth pairing is open")
+                                .font(.system(size: 11, weight: .semibold, design: .monospaced))
+                                .foregroundStyle(pal.secondaryText)
+                        }
                     }
 
                     VStack(alignment: .leading, spacing: 6) {
-                        ForEach(Array([(1, "1. QR Ready"), (2, "2. Radio Linked (BLE/Wi-Fi)"), (3, "3. Key Exchange"), (4, "4. Paired & Synced")].enumerated()), id: \.offset) { _, row in
+                        ForEach(Array([(1, "1. Phone found this Mac"), (2, "2. Bluetooth linked"), (3, "3. Code verified"), (4, "4. Paired & Synced")].enumerated()), id: \.offset) { _, row in
                             let done = viewModel.pairingStep > row.0 || (viewModel.pairingStep == 4 && row.0 == 4)
                             let active = viewModel.pairingStep == row.0
                             HStack(spacing: 8) {
@@ -740,7 +740,7 @@ struct BridgeStudioWindow: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .background(RoundedRectangle(cornerRadius: 12).fill(pal.surfaceLowest))
 
-                    Text("Scan with AndroidBridge CameraX Scanner")
+                    Text("Open Link-Me → Pair on your Android device")
                         .font(.system(size: 13, weight: .semibold))
                     Text("X25519 Ephemeral Key Agreement • ChaCha20 BLE E2EE + TLS 1.3")
                         .font(.system(size: 10))
@@ -767,7 +767,7 @@ struct BridgeStudioWindow: View {
                         .foregroundStyle(pal.primaryAccent)
                     Text("Verify Short Authentication String")
                         .font(.system(size: 18, weight: .bold))
-                    Text("Confirm this 6-digit code matches the one displayed on your Android device after scanning the QR code.")
+                    Text("Type this 6-digit code into the phone. Both devices derive it from the same X25519 key agreement, so a match proves the pairing is genuine.")
                         .font(.system(size: 12))
                         .foregroundStyle(pal.secondaryText)
 
@@ -783,7 +783,7 @@ struct BridgeStudioWindow: View {
                             ? "SHA-256 Pin Ready • Peer: \(viewModel.pendingApproval!.peerDeviceName)"
                             : (viewModel.pairingStep >= 2
                                 ? viewModel.pairingStepMessage
-                                : "Scan QR on AndroidBridge — awaiting PAIR_COMMIT over BLE or LAN..."))
+                                : "Waiting for your phone to connect over Bluetooth…"))
                             .font(.system(size: 11, design: .monospaced))
                             .foregroundStyle(viewModel.pendingApproval != nil ? pal.secondaryAccent : pal.secondaryText)
                     }

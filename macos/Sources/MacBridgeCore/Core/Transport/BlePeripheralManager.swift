@@ -207,10 +207,17 @@ public final class BlePeripheralManager: NSObject, CBPeripheralManagerDelegate, 
             serviceAdded = true
             updateDiagnostics(isPoweredOn: true, radioStateLabel: "PoweredOn", linkStateLabel: "Registering Service", message: "Adding GATT 414D0001")
         } else if !pm.isAdvertising {
-            pm.startAdvertising([
-                CBAdvertisementDataServiceUUIDsKey: [Self.serviceUUID]
-            ])
+            startAdvertising(pm)
         }
+    }
+
+    /// Advertises the service plus a human name, so phones list this Mac by name while scanning.
+    private func startAdvertising(_ pm: CBPeripheralManager) {
+        var payload: [String: Any] = [CBAdvertisementDataServiceUUIDsKey: [Self.serviceUUID]]
+        if !advertisedName.isEmpty {
+            payload[CBAdvertisementDataLocalNameKey] = advertisedName
+        }
+        pm.startAdvertising(payload)
     }
 
     private func recordPeripheralEvent(_ text: String) {
@@ -285,9 +292,7 @@ public final class BlePeripheralManager: NSObject, CBPeripheralManagerDelegate, 
         recordPeripheralEvent("didAdd service(414D0001)")
         peripheral.publishL2CAPChannel(withEncryption: true)
         if !peripheral.isAdvertising {
-            peripheral.startAdvertising([
-                CBAdvertisementDataServiceUUIDsKey: [Self.serviceUUID]
-            ])
+            startAdvertising(peripheral)
         }
     }
 

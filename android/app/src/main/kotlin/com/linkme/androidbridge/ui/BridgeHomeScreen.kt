@@ -31,7 +31,7 @@ import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.Pause
-import androidx.compose.material.icons.rounded.QrCodeScanner
+import androidx.compose.material.icons.rounded.BluetoothSearching
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
@@ -98,7 +98,7 @@ import kotlin.math.roundToInt
 enum class AndroidStudioTab(val label: String, val icon: ImageVector) {
     HOME("Home", Icons.Rounded.Home),
     MIRROR("Mirror", Icons.Rounded.Cast),
-    SCAN_QR("Scan QR", Icons.Rounded.QrCodeScanner),
+    PAIR("Pair", Icons.Rounded.BluetoothSearching),
     ACTIVITY("Activity", Icons.Rounded.History),
     SETTINGS("Settings", Icons.Rounded.Settings)
 }
@@ -299,16 +299,16 @@ fun BridgeHomeScreen(
                 .padding(innerPadding)
         ) {
             when (currentTab) {
-                AndroidStudioTab.SCAN_QR -> {
+                AndroidStudioTab.PAIR -> {
                     Box(modifier = Modifier.padding(16.dp)) {
-                        QrScannerScreen(
-                            onConfirmTrustedPeer = { id, name, fp, bleSec, btKey, onPersisted ->
+                        PairingScreen(
+                            onPaired = { id, name, fp, bleSec, btKey, onPersisted ->
                                 onConfirmTrustedPeer(id, name, fp, bleSec, btKey) {
                                     onPersisted()
                                     currentTab = AndroidStudioTab.HOME
                                 }
                             },
-                            onCancel = { currentTab = AndroidStudioTab.HOME }
+                            onOpenHome = { currentTab = AndroidStudioTab.HOME }
                         )
                     }
                 }
@@ -352,7 +352,7 @@ fun BridgeHomeScreen(
                             onCopyDiagnostics = {
                                 onCopyDiagnostics(radioDiagnostics.formatCopyableReport(peerName, latencyMs))
                             },
-                            onOpenQrTab = { currentTab = AndroidStudioTab.SCAN_QR },
+                            onOpenQrTab = { currentTab = AndroidStudioTab.PAIR },
                             onSendFileClick = onSendFileClick,
                             onSendUrlClick = onSendUrlClick,
                             onRingMacClick = onRingMacClick,
@@ -414,7 +414,7 @@ fun BridgeHomeScreen(
                             onClipboardDirectionChange = onClipboardDirectionChange,
                             onDeviceAliasSave = onDeviceAliasSave,
                             onNotificationAccessClick = onNotificationAccessClick,
-                            onOpenQrTab = { currentTab = AndroidStudioTab.SCAN_QR },
+                            onOpenQrTab = { currentTab = AndroidStudioTab.PAIR },
                             onUnpairDevices = onUnpairDevices
                         )
                     }
@@ -491,7 +491,7 @@ private fun HomeTabContent(
                             } else if (isPaired) {
                                 "Standby • BLE Auto-Reconnect"
                             } else {
-                                "Ready • Scan Mac QR to Pair"
+                                "Ready • Find your Mac to Pair"
                             },
                             fontSize = 11.sp,
                             fontWeight = FontWeight.Medium,
@@ -719,7 +719,7 @@ private fun HomeTabContent(
         HomeQuickTile(Icons.Rounded.ContentCopy, "Clipboard", pal.secondaryAccent, pal, Modifier.weight(1f), onSyncClipboardClick)
         HomeQuickTile(Icons.Rounded.Link, "Send Link", Color(0xFFFFB868), pal, Modifier.weight(1f), onSendUrlClick)
         HomeQuickTile(
-            if (isPaired) Icons.Rounded.NotificationsActive else Icons.Rounded.QrCodeScanner,
+            if (isPaired) Icons.Rounded.NotificationsActive else Icons.Rounded.BluetoothSearching,
             if (isPaired) "Ring Mac" else "Pair Mac",
             pal.primaryAccent,
             pal,
@@ -875,7 +875,7 @@ private fun HomeTabContent(
         }
     }
 
-    // 6. Optional Notification Add-on Card (Play-Protect Clean Architecture)
+    // 6. Notification Mirroring via Shizuku Card (Play-Protect Clean Architecture)
     if (addonStatus != NotificationAddonStatus.ACTIVE) {
         Card(
             modifier = Modifier.fillMaxWidth(),
@@ -889,12 +889,12 @@ private fun HomeTabContent(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Column(modifier = Modifier.weight(1f).padding(end = 10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text("Enable Optional Notification Add-on", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = pal.onSurface)
+                    Text("Mirror Notifications via Shizuku", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = pal.onSurface)
                     Text(
                         if (addonStatus == NotificationAddonStatus.INSTALLED_NEEDS_PERMISSION) {
-                            "Add-on installed — tap Grant to enable Notification Access."
+                            "Shizuku isn't running — tap Enable Shizuku so alerts can mirror to your Mac."
                         } else {
-                            "Core APK is Play-Protect clean. Install NotifyAddon APK to mirror alerts."
+                            "Play Protect blocks Notification Access. Mirror alerts through Shizuku instead."
                         },
                         fontSize = 11.sp,
                         color = pal.secondaryText
@@ -906,7 +906,7 @@ private fun HomeTabContent(
                     colors = ButtonDefaults.buttonColors(containerColor = pal.primaryAccent)
                 ) {
                     Text(
-                        if (addonStatus == NotificationAddonStatus.INSTALLED_NEEDS_PERMISSION) "Grant" else "Add-on",
+                        if (addonStatus == NotificationAddonStatus.INSTALLED_NEEDS_PERMISSION) "Enable Shizuku" else "Shizuku",
                         fontSize = 11.sp,
                         color = Color.White
                     )
@@ -971,7 +971,7 @@ private fun ActivityTabContent(
             border = BorderStroke(1.dp, pal.outlineVariant)
         ) {
             Text(
-                text = "No activity recorded yet. Scan Mac QR, send a file, or control media playback.",
+                text = "No activity recorded yet. Pair with your Mac, send a file, or control media playback.",
                 fontSize = 12.sp,
                 fontFamily = FontFamily.Monospace,
                 color = pal.secondaryText,
@@ -1105,7 +1105,7 @@ private fun SettingsTabContent(
             SettingsSwitchRow(
                 pal,
                 "Notification Mirroring",
-                if (addonStatus == NotificationAddonStatus.ACTIVE) "Forward Android alerts to macOS" else "Tap to enable Notification Access",
+                if (addonStatus == NotificationAddonStatus.ACTIVE) "Forward Android alerts to macOS via Shizuku" else "Tap to enable Shizuku notification mirroring",
                 notificationMirrorEnabled && addonStatus == NotificationAddonStatus.ACTIVE
             ) { want ->
                 if (want && addonStatus != NotificationAddonStatus.ACTIVE) {
@@ -1238,7 +1238,7 @@ private fun SettingsTabContent(
 
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton(onClick = onNotificationAccessClick, modifier = Modifier.weight(1f), shape = CircleShape) {
-                    Text("Notification Access", fontSize = 11.sp, color = pal.onSurface)
+                    Text("Shizuku Mirroring", fontSize = 11.sp, color = pal.onSurface)
                 }
                 if (isPaired) {
                     Button(
@@ -1256,7 +1256,7 @@ private fun SettingsTabContent(
                         shape = CircleShape,
                         colors = ButtonDefaults.buttonColors(containerColor = pal.primaryAccent)
                     ) {
-                        Text("Scan QR", fontSize = 11.sp, color = Color.White)
+                        Text("Pair", fontSize = 11.sp, color = Color.White)
                     }
                 }
             }

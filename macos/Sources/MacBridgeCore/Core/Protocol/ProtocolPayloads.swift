@@ -35,6 +35,9 @@ public struct PairHelloPayload: Codable, Sendable, Equatable {
     public let protocolVersion: Int
     public let capabilities: [String]
     public let pairToken: String?
+    /// Session nonce echoed by the Mac so the phone can derive the same SAS. A nil nonce
+    /// marks the phone's initial request.
+    public let nonce: String?
     public let batteryLevel: Int?
     public let isCharging: Bool?
 
@@ -47,6 +50,7 @@ public struct PairHelloPayload: Codable, Sendable, Equatable {
         protocolVersion: Int = 2,
         capabilities: [String] = ["clipboard", "file_transfer", "notifications", "inline_reply", "telemetry", "ring"],
         pairToken: String? = nil,
+        nonce: String? = nil,
         batteryLevel: Int? = nil,
         isCharging: Bool? = nil
     ) {
@@ -59,6 +63,7 @@ public struct PairHelloPayload: Codable, Sendable, Equatable {
         self.protocolVersion = protocolVersion
         self.capabilities = capabilities
         self.pairToken = pairToken
+        self.nonce = nonce
         self.batteryLevel = batteryLevel
         self.isCharging = isCharging
     }

@@ -33,6 +33,7 @@ data class PairHelloPayload(
         "ring"
     ),
     val pairToken: String? = null,
+    val nonce: String? = null,
     val batteryLevel: Int? = null,
     val isCharging: Boolean? = null
 )

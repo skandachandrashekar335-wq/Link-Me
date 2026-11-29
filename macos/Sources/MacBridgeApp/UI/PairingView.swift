@@ -1,18 +1,18 @@
 import AppKit
 import Combine
-import CoreImage
 import MacBridgeCore
 import SwiftUI
 
+/// Pairing sheet for the Bluetooth code handshake: the Mac shows a 6-digit code, the phone
+/// user types it, and the phone submits PAIR_COMMIT once it matches.
 struct PairingView: View {
     @ObservedObject var viewModel: BridgeDashboardViewModel
 
-    private let countdownTimer = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
     private var pal: StudioThemePalette { viewModel.palette }
 
     var body: some View {
         VStack(spacing: 14) {
-            Text("CURVE25519 // LIQUID CONTINUITY PAIRING")
+            Text("X25519 // BLUETOOTH PAIRING")
                 .font(.system(size: 10, weight: .bold, design: .monospaced))
                 .foregroundStyle(pal.primaryAccent)
 
@@ -20,32 +20,52 @@ struct PairingView: View {
                 .font(.system(size: 18, weight: .bold))
                 .foregroundStyle(pal.onSurface)
 
-            if let nsImage = Self.makeQRNSImage(from: viewModel.pairingUriString) {
-                Image(nsImage: nsImage)
-                    .interpolation(.none)
-                    .resizable()
-                    .scaledToFit()
-                    .frame(width: 196, height: 196)
-                    .padding(12)
-                    .background(RoundedRectangle(cornerRadius: 16).fill(Color.white))
-                    .overlay(RoundedRectangle(cornerRadius: 16).stroke(pal.outlineVariant, lineWidth: 1))
+            HStack(spacing: 10) {
+                Image(systemName: viewModel.peripheralDiagnostics.isAdvertising
+                      ? "dot.radiowaves.left.and.right"
+                      : "exclamationmark.triangle")
+                    .font(.system(size: 26, weight: .light))
+                    .foregroundStyle(viewModel.peripheralDiagnostics.isAdvertising ? pal.primaryAccent : pal.secondaryText)
+                Text(viewModel.peripheralDiagnostics.isAdvertising
+                     ? "Advertising as \(viewModel.preferences.normalizedAlias)"
+                     : "Bluetooth is not advertising")
+                    .font(.system(size: 11, design: .monospaced))
+                    .foregroundStyle(pal.secondaryText)
+            }
+            .padding(12)
+            .frame(maxWidth: .infinity)
+            .background(RoundedRectangle(cornerRadius: 12).fill(pal.surfaceLow))
+
+            if let approval = viewModel.pendingApproval {
+                VStack(spacing: 8) {
+                    Text("\(approval.peerDeviceName) wants to pair")
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(pal.onSurface)
+                    Text(formatSas(approval.sasCode))
+                        .font(.system(size: 32, weight: .bold, design: .monospaced))
+                        .tracking(5)
+                        .foregroundStyle(pal.secondaryAccent)
+                    Text("Type this code on the phone to finish pairing.")
+                        .font(.system(size: 11))
+                        .foregroundStyle(pal.secondaryText)
+                }
+                .padding(14)
+                .frame(maxWidth: .infinity)
+                .liquidGlassCard(pal, cornerRadius: 14, highlighted: true)
             } else {
-                RoundedRectangle(cornerRadius: 16)
-                    .fill(pal.surfaceContainer)
-                    .frame(width: 196, height: 196)
-                    .overlay {
-                        Image(systemName: "qrcode")
-                            .font(.largeTitle)
-                            .foregroundStyle(pal.secondaryText)
-                    }
+                Text("Open Link-Me on your Android device, choose Pair, then pick this Mac.")
+                    .font(.system(size: 11))
+                    .foregroundStyle(pal.secondaryText)
+                    .multilineTextAlignment(.center)
             }
 
-            Text("EXPIRES IN \(formattedCountdown) • BLUETOOTH RFCOMM + LAN")
-                .font(.system(size: 11, design: .monospaced))
-                .foregroundStyle(pal.secondaryText)
-
             VStack(alignment: .leading, spacing: 6) {
-                ForEach(Array([(1, "1. QR Decoded / Ready"), (2, "2. Radio Linked (BLE/Wi-Fi)"), (3, "3. Key Exchange"), (4, "4. Paired & Synced")].enumerated()), id: \.offset) { _, row in
+                ForEach(Array([
+                    (1, "1. Phone found this Mac"),
+                    (2, "2. Bluetooth linked"),
+                    (3, "3. Code verified"),
+                    (4, "4. Paired & synced")
+                ].enumerated()), id: \.offset) { _, row in
                     let done = viewModel.pairingStep > row.0 || (viewModel.pairingStep == 4 && row.0 == 4)
                     let active = viewModel.pairingStep == row.0
                     HStack(spacing: 8) {
@@ -66,72 +86,26 @@ struct PairingView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(RoundedRectangle(cornerRadius: 12).fill(pal.surfaceLow))
 
-            if let approval = viewModel.pendingApproval {
-                VStack(spacing: 6) {
-                    Text("Incoming peer: \(approval.peerDeviceName)")
-                        .font(.system(size: 13, weight: .medium))
-                    Text(approval.sasCode)
-                        .font(.system(size: 28, weight: .bold, design: .monospaced))
-                        .tracking(4)
-                        .foregroundStyle(pal.secondaryAccent)
+            HStack(spacing: 10) {
+                Button("Restart Pairing") {
+                    Task { await viewModel.refreshPairingSession() }
                 }
-                .padding(12)
-                .frame(maxWidth: .infinity)
-                .liquidGlassCard(pal, cornerRadius: 14, highlighted: true)
-
-                HStack(spacing: 12) {
-                    Button("Reject", role: .destructive) {
-                        viewModel.rejectPairing()
-                    }
-                    .buttonStyle(.bordered)
-                    Button("Confirm & Trust") {
-                        viewModel.confirmPairing()
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .tint(pal.primaryAccent)
+                .buttonStyle(.bordered)
+                Button("Close") {
+                    viewModel.rejectPairing()
                 }
-            } else {
-                Text("Scan with AndroidBridge CameraX QR Scanner")
-                    .font(.system(size: 12))
-                    .foregroundStyle(pal.secondaryText)
-                HStack(spacing: 10) {
-                    Button("Copy Pairing URI") {
-                        let pb = NSPasteboard.general
-                        pb.clearContents()
-                        pb.setString(viewModel.pairingUriString, forType: .string)
-                        viewModel.statusBanner = "Copied linkme://pair URI"
-                    }
-                    .buttonStyle(.bordered)
-                    Button("Close") {
-                        viewModel.rejectPairing()
-                    }
-                    .buttonStyle(.bordered)
-                }
+                .buttonStyle(.bordered)
             }
         }
         .padding(22)
         .frame(width: 380)
         .background(pal.surface)
         .foregroundStyle(pal.onSurface)
-        .onReceive(countdownTimer) { now in
-            viewModel.pairingRemainingSeconds = max(0, Int(viewModel.pairingExpiresAt.timeIntervalSince(now)))
-        }
     }
 
-    private var formattedCountdown: String {
-        let mins = viewModel.pairingRemainingSeconds / 60
-        let secs = viewModel.pairingRemainingSeconds % 60
-        return String(format: "%d:%02d", mins, secs)
-    }
-
-    static func makeQRNSImage(from uri: String) -> NSImage? {
-        guard !uri.isEmpty,
-              let ciImage = PairingFeature.generateQRCodeCIImage(from: uri) else {
-            return nil
-        }
-        let rep = NSCIImageRep(ciImage: ciImage)
-        let image = NSImage(size: rep.size)
-        image.addRepresentation(rep)
-        return image
+    private func formatSas(_ code: String) -> String {
+        guard code.count == 6 else { return code }
+        let mid = code.index(code.startIndex, offsetBy: 3)
+        return "\(code[code.startIndex..<mid]) \(code[mid...])"
     }
 }

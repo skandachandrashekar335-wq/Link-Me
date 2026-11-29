@@ -64,6 +64,8 @@
         "ephemeralPublicKey": { "$ref": "#/$defs/base64Curve25519Key" },
         "spkiSha256": { "$ref": "#/$defs/sha256Hex" },
         "protocolVersion": { "type": "integer", "const": 1 },
+        "pairToken": { "type": "string", "minLength": 8, "maxLength": 64 },
+        "nonce": { "type": "string", "pattern": "^[0-9a-f]{32}$" },
         "capabilities": {
           "type": "array",
           "minItems": 1,

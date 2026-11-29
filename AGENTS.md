@@ -148,6 +148,7 @@ raced four transports and surfaced only a 20 s timeout. Pairing state lives in `
 - **Important:**
   - NEVER push to `origin` (points to `SUTRA.git`).
   - Never commit untracked folder `projects/`.
+  - **No AI attribution, ever.** Commit messages must end at their own last line: no `Co-Authored-By`, no "Generated with" line, no tool or assistant name. The repository's contributor list must contain only its human owner.
   - Releasing a new version requires bumping `versionCode`/`versionName` in `android/app/build.gradle.kts`, `CFBundleShortVersionString`/`CFBundleVersion` in `macos/Resources/Info.plist`, pushing to `linkme linkme-main:main`, and tagging `vX.Y.Z`. CI/Release workflows will automatically assemble and publish the release.
   - Release signing uses the committed `android/keystore/linkme-release.p12` (alias `linkme`, PKCS12, store/key password `linkme-release-v2`). Its certificate SHA-256 is pinned in `android/keystore/EXPECTED_CERT_SHA256.txt`; the release job refuses to publish a differently signed APK.
   - Every release must pass `verifyPlayProtectCompliance` (see §0). A tag whose Release run fails the gate must be fixed and re-tagged, never published around.

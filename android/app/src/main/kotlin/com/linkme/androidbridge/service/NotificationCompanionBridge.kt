@@ -1,9 +1,6 @@
 package com.linkme.androidbridge.service
 
-import android.content.BroadcastReceiver
 import android.content.Context
-import android.content.Intent
-import androidx.core.app.NotificationManagerCompat
 import com.linkme.androidbridge.core.protocol.DeviceCommandPayload
 import com.linkme.androidbridge.core.protocol.NotificationEventPayload
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -19,17 +16,14 @@ enum class NotificationAddonStatus {
 }
 
 /**
- * Modular notification bridge that keeps the primary APK 100% Play-Protect clean
- * (zero BIND_NOTIFICATION_LISTENER_SERVICE in core manifest) while seamlessly accepting
- * events from AndroidBridge-NotifyAddon over signature-verified IPC or an ADB-granted listener.
+ * Notification bridge for the single unified `AndroidBridge.apk`.
+ *
+ * Play Protect note: this app ships NO `NotificationListenerService` and no add-on APK. Mirroring
+ * runs through [ShizukuNotificationMirror] (Shizuku shell `dumpsys notification --noredact`), so the
+ * release manifest stays free of `BIND_NOTIFICATION_LISTENER_SERVICE`.
  */
 object NotificationCompanionBridge {
     const val CORE_PACKAGE_NAME = "com.linkme.androidbridge"
-    const val ADDON_PACKAGE_NAME = "com.linkme.androidbridge.notifyaddon"
-    const val PERMISSION_MIRROR_IPC = "com.linkme.androidbridge.permission.MIRROR_IPC"
-    const val ACTION_NOTIFICATION_EVENT_IPC = "com.linkme.androidbridge.ACTION_NOTIFICATION_EVENT_IPC"
-    const val ACTION_DEVICE_COMMAND_IPC = "com.linkme.androidbridge.ACTION_DEVICE_COMMAND_IPC"
-    const val EXTRA_PAYLOAD_JSON = "payload_json"
     private const val MAX_IPC_JSON_BYTES = 256 * 1024
 
     private val json = Json { ignoreUnknownKeys = true }
@@ -40,12 +34,8 @@ object NotificationCompanionBridge {
     private val _recentFeed = MutableStateFlow<List<NotificationEventPayload>>(emptyList())
     val recentFeed: StateFlow<List<NotificationEventPayload>> = _recentFeed.asStateFlow()
 
-    fun inspectAddonStatus(context: Context): NotificationAddonStatus {
-        val enabledPackages = runCatching {
-            NotificationManagerCompat.getEnabledListenerPackages(context)
-        }.getOrDefault(emptySet())
-
-        return if (BridgeNotificationListener.activeInstance != null || context.packageName in enabledPackages) {
+    fun inspectAddonStatus(@Suppress("UNUSED_PARAMETER") context: Context): NotificationAddonStatus {
+        return if (ShizukuNotificationMirror.isShizukuReady()) {
             NotificationAddonStatus.ACTIVE
         } else {
             NotificationAddonStatus.INSTALLED_NEEDS_PERMISSION
@@ -53,7 +43,7 @@ object NotificationCompanionBridge {
     }
 
     fun dispatchIncomingEvent(event: NotificationEventPayload) {
-        if (event.packageName == contextPackageOrCore(event.packageName)) {
+        if (event.packageName == CORE_PACKAGE_NAME) {
             return
         }
         val current = _recentFeed.value.toMutableList()
@@ -69,11 +59,11 @@ object NotificationCompanionBridge {
     }
 
     fun dispatchDeviceCommand(context: Context, command: DeviceCommandPayload): Boolean {
-        return BridgeNotificationListener.activeInstance?.handleDeviceCommand(command) ?: false
+        return ShizukuNotificationMirror.handleDeviceCommand(command)
     }
 
-    private fun contextPackageOrCore(pkg: String): String {
-        return if (pkg == CORE_PACKAGE_NAME) CORE_PACKAGE_NAME else ""
+    fun clearFeed() {
+        _recentFeed.value = emptyList()
     }
 
     fun encodeNotificationEventJson(payload: NotificationEventPayload): String {
@@ -102,18 +92,5 @@ object NotificationCompanionBridge {
         if (rawJson.isNullOrBlank()) return null
         if (rawJson.toByteArray(Charsets.UTF_8).size > MAX_IPC_JSON_BYTES) return null
         return runCatching { json.decodeFromString<DeviceCommandPayload>(rawJson) }.getOrNull()
-    }
-}
-
-/**
- * Manifest receiver gated by signature-level permission MIRROR_IPC.
- * Accepts sanitized notification events from the optional AndroidBridge-NotifyAddon APK.
- */
-class NotificationCompanionReceiver : BroadcastReceiver() {
-    override fun onReceive(context: Context, intent: Intent) {
-        if (intent.action != NotificationCompanionBridge.ACTION_NOTIFICATION_EVENT_IPC) return
-        val raw = intent.getStringExtra(NotificationCompanionBridge.EXTRA_PAYLOAD_JSON)
-        val event = NotificationCompanionBridge.decodeNotificationEventJson(raw) ?: return
-        NotificationCompanionBridge.dispatchIncomingEvent(event)
     }
 }

@@ -86,84 +86,109 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@v4
 
-      - name: Assemble Release APK (Single Core APK)
+      # assembleRelease is finalizedBy verifyPlayProtectCompliance, so a forbidden permission fails
+      # the build here, long before anything can be published.
+      - name: Assemble Release APK (single unified APK, Play-Protect gated)
         working-directory: android
         run: |
-          ./gradlew :app:testDebugUnitTest :app:assembleRelease --no-daemon
-          MERGED_APP_MANIFEST="$(find app/build/intermediates/merged_manifests -path '*release*' -name 'AndroidManifest.xml' | head -n 1)"
-          test -n "$MERGED_APP_MANIFEST"
-          for perm in \
-            android.permission.BIND_ACCESSIBILITY_SERVICE \
-            android.permission.BIND_DEVICE_ADMIN \
-            android.permission.REQUEST_INSTALL_PACKAGES \
-            android.permission.SYSTEM_ALERT_WINDOW; do
-            if grep -q "$perm" "$MERGED_APP_MANIFEST" app/src/main/AndroidManifest.xml; then
-              echo "ERROR: Play Protect restricted permission $perm found in :app release manifest!"
-              exit 1
-            fi
-          done
+          ./gradlew :app:testDebugUnitTest :app:assembleRelease :app:verifyPlayProtectCompliance --no-daemon
 
-      - name: Align & Sign Release APK (v1/v2/v3 with release key)
+      - name: Align & Sign Release APK (deterministic keystore, no regeneration)
         run: |
           TAG_NAME="${{ github.event.inputs.tag || github.ref_name }}"
           mkdir -p release-out
           RAW_CORE_APK="$(find android/app/build/outputs/apk/release -name '*.apk' | head -n 1)"
+          test -n "$RAW_CORE_APK"
 
           BUILD_TOOLS_DIR="$(find "${ANDROID_HOME}/build-tools" -maxdepth 1 -mindepth 1 | sort -V | tail -n 1)"
           ZIPALIGN="${BUILD_TOOLS_DIR}/zipalign"
           APKSIGNER="${BUILD_TOOLS_DIR}/apksigner"
-          AAPT2="${BUILD_TOOLS_DIR}/aapt2"
 
           KEYSTORE_PATH="/tmp/linkme-release.p12"
           KEYSTORE_TYPE="PKCS12"
           KEYSTORE_PASS="linkme-release-v2"
           if [ -n "${{ secrets.ANDROID_KEYSTORE_BASE64 }}" ]; then
+            echo "Using the ANDROID_KEYSTORE_BASE64 signing key."
             echo "${{ secrets.ANDROID_KEYSTORE_BASE64 }}" | base64 -d > "$KEYSTORE_PATH"
             KEYSTORE_PASS="${{ secrets.ANDROID_KEYSTORE_PASSWORD }}"
           else
+            # The release certificate is committed on purpose: every release must be signed by the
+            # same key so v3.1.1 -> v3.2.0 -> v4.0.0 upgrade in place. Never generate a new keystore.
+            if [ ! -f android/keystore/linkme-release.p12 ]; then
+              echo "ERROR: android/keystore/linkme-release.p12 is missing."
+              echo "Refusing to build: a freshly generated key would break update continuity and Play Protect trust."
+              exit 1
+            fi
+            echo "Using the committed release keystore android/keystore/linkme-release.p12."
             cp android/keystore/linkme-release.p12 "$KEYSTORE_PATH"
           fi
 
-          sign_apk() {
-            local raw_apk="$1"
-            local out_name="$2"
-            local aligned="/tmp/aligned-${out_name}"
-            local out_path="release-out/${out_name}"
+          ALIGNED="/tmp/aligned-AndroidBridge-${TAG_NAME}.apk"
+          OUT="release-out/AndroidBridge-${TAG_NAME}.apk"
+          "$ZIPALIGN" -p -f -v 4 "$RAW_CORE_APK" "$ALIGNED"
+          "$APKSIGNER" sign \
+            --ks "$KEYSTORE_PATH" \
+            --ks-type "$KEYSTORE_TYPE" \
+            --ks-pass "pass:${KEYSTORE_PASS}" \
+            --key-pass "pass:${KEYSTORE_PASS}" \
+            --v1-signing-enabled true \
+            --v2-signing-enabled true \
+            --v3-signing-enabled true \
+            --out "$OUT" \
+            "$ALIGNED"
+          "$APKSIGNER" verify --verbose --print-certs "$OUT"
+          "$ZIPALIGN" -c -v 4 "$OUT" | tail -n 5
+          test -s "$OUT"
 
-            "$ZIPALIGN" -p -f -v 4 "$raw_apk" "$aligned"
-            "$APKSIGNER" sign \
-              --ks "$KEYSTORE_PATH" \
-              --ks-type "$KEYSTORE_TYPE" \
-              --ks-pass "pass:${KEYSTORE_PASS}" \
-              --key-pass "pass:${KEYSTORE_PASS}" \
-              --v1-signing-enabled true \
-              --v2-signing-enabled true \
-              --v3-signing-enabled true \
-              --out "$out_path" \
-              "$aligned"
+      - name: Verify Signed APK (Play Protect + signing continuity)
+        run: |
+          TAG_NAME="${{ github.event.inputs.tag || github.ref_name }}"
+          BUILD_TOOLS_DIR="$(find "${ANDROID_HOME}/build-tools" -maxdepth 1 -mindepth 1 | sort -V | tail -n 1)"
+          AAPT2="${BUILD_TOOLS_DIR}/aapt2"
+          APKSIGNER="${BUILD_TOOLS_DIR}/apksigner"
+          APK="release-out/AndroidBridge-${TAG_NAME}.apk"
 
-            "$APKSIGNER" verify --verbose --print-certs "$out_path"
-            "$ZIPALIGN" -c -v 4 "$out_path" | tail -n 5
-            test -s "$out_path"
-          }
+          "$AAPT2" dump permissions "$APK" > /tmp/apk-perms.txt
+          "$AAPT2" dump xmltree "$APK" --file AndroidManifest.xml > /tmp/apk-manifest.txt
+          echo "=== AndroidBridge-${TAG_NAME}.apk Permissions ==="
+          cat /tmp/apk-perms.txt
 
-          sign_apk "$RAW_CORE_APK" "AndroidBridge-${TAG_NAME}.apk"
-
-          "$AAPT2" dump xmltree "release-out/AndroidBridge-${TAG_NAME}.apk" --file AndroidManifest.xml > /tmp/core-apk-manifest.txt
-          "$AAPT2" dump permissions "release-out/AndroidBridge-${TAG_NAME}.apk" > /tmp/core-apk-perms.txt
-          echo "=== Core APK Permissions ==="
-          cat /tmp/core-apk-perms.txt
-          for perm in \
-            android.permission.BIND_ACCESSIBILITY_SERVICE \
-            android.permission.BIND_DEVICE_ADMIN \
-            android.permission.REQUEST_INSTALL_PACKAGES \
-            android.permission.SYSTEM_ALERT_WINDOW; do
-            if grep -q "$perm" /tmp/core-apk-manifest.txt /tmp/core-apk-perms.txt; then
-              echo "ERROR: Restricted permission $perm leaked into signed core APK!"
+          for marker in \
+            BIND_NOTIFICATION_LISTENER_SERVICE \
+            BIND_ACCESSIBILITY_SERVICE \
+            BIND_DEVICE_ADMIN \
+            REQUEST_INSTALL_PACKAGES \
+            SYSTEM_ALERT_WINDOW \
+            QUERY_ALL_PACKAGES \
+            RECEIVE_SMS \
+            READ_SMS \
+            READ_CALL_LOG \
+            READ_CONTACTS \
+            READ_EXTERNAL_STORAGE \
+            WRITE_EXTERNAL_STORAGE \
+            READ_MEDIA_IMAGES \
+            READ_MEDIA_VIDEO \
+            READ_MEDIA_AUDIO; do
+            if grep -q "$marker" /tmp/apk-perms.txt /tmp/apk-manifest.txt; then
+              echo "ERROR: Play Protect fraud-protection trigger $marker leaked into the signed APK!"
+              echo "This APK would be blocked when installed from Downloads/Chrome. Aborting the release."
               exit 1
             fi
           done
-          echo "Verified signed AndroidBridge APK free of Accessibility/Admin/Alert/Install blocks."
+          echo "Signed APK is free of Play Protect fraud-protection triggers."
+
+          EXPECTED_CERT="$(tr -d '[:space:]:' < android/keystore/EXPECTED_CERT_SHA256.txt | tr 'A-F' 'a-f')"
+          test -n "$EXPECTED_CERT"
+          ACTUAL_CERT="$("$APKSIGNER" verify --print-certs "$APK" | sed -n 's/.*certificate SHA-256 digest: //p' | head -n 1 | tr -d '[:space:]:' | tr 'A-F' 'a-f')"
+          if [ "$ACTUAL_CERT" != "$EXPECTED_CERT" ]; then
+            echo "ERROR: signing certificate changed."
+            echo "  expected: $EXPECTED_CERT"
+            echo "  actual:   $ACTUAL_CERT"
+            echo "In-place upgrades (vX -> vY) would require an uninstall. Restore the release keystore or"
+            echo "deliberately update android/keystore/EXPECTED_CERT_SHA256.txt with the maintainer's approval."
+            exit 1
+          fi
+          echo "Signing certificate continuity verified: $ACTUAL_CERT"
 
           (cd release-out && sha256sum "AndroidBridge-${TAG_NAME}.apk" > SHA256SUMS.android.txt)
           ls -lh release-out/

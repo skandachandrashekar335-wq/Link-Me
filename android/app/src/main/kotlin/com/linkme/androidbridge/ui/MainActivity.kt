@@ -8,7 +8,6 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
-import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
@@ -247,11 +246,17 @@ class MainActivity : ComponentActivity() {
                         }
                     },
                     onNotificationAccessClick = {
-                        val opened = runCatching {
-                            startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
-                            true
+                        // Notification mirroring runs through Shizuku, never a notification listener
+                        // (BIND_NOTIFICATION_LISTENER_SERVICE makes Play Protect block sideloads).
+                        val canRequest = runCatching {
+                            com.linkme.androidbridge.service.RemoteControlExecutor
+                                .requestEnableOrOpenShizuku(this)
                         }.getOrDefault(false)
-                        if (!opened || addonStatus != NotificationAddonStatus.ACTIVE) {
+                        scope.launch(Dispatchers.IO) {
+                            val nextStatus = NotificationCompanionBridge.inspectAddonStatus(applicationContext)
+                            withContext(Dispatchers.Main) { addonStatus = nextStatus }
+                        }
+                        if (!canRequest || addonStatus != NotificationAddonStatus.ACTIVE) {
                             showAddonGuideDialog = true
                         }
                     },
@@ -364,14 +369,15 @@ class MainActivity : ComponentActivity() {
                         containerColor = pal.surfaceContainer,
                         titleContentColor = pal.onSurface,
                         textContentColor = pal.secondaryText,
-                        title = { Text("Enable Notification Access") },
+                        title = { Text("Mirror Notifications via Shizuku") },
                         text = {
                             Text(
-                                "To mirror notifications to your Mac, AndroidBridge requires Notification Access in system settings.\n\n" +
-                                    "If the toggle in Settings is disabled ('Restricted setting'):\n" +
-                                    "1. Long press AndroidBridge app icon -> App info\n" +
-                                    "2. Tap the top-right three dots (⋮) -> 'Allow restricted settings'\n" +
-                                    "3. Return to Notification Access and toggle AndroidBridge ON.",
+                                "AndroidBridge never requests Notification Access. Play Protect blocks " +
+                                    "sideloaded APKs that declare that sensitive-data permission, so mirroring runs " +
+                                    "through Shizuku instead:\n\n" +
+                                    "1. Install and open Shizuku, then start it (Wireless debugging).\n" +
+                                    "2. Return here and tap Grant so Shizuku trusts AndroidBridge.\n" +
+                                    "3. Notifications then stream to your Mac with no extra permission.",
                                 fontSize = 13.sp,
                                 fontFamily = FontFamily.Default
                             )
@@ -381,11 +387,12 @@ class MainActivity : ComponentActivity() {
                                 onClick = {
                                     showAddonGuideDialog = false
                                     runCatching {
-                                        startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+                                        com.linkme.androidbridge.service.RemoteControlExecutor
+                                            .requestEnableOrOpenShizuku(this@MainActivity)
                                     }
                                 }
                             ) {
-                                Text("Open Settings", color = pal.primaryAccent)
+                                Text("Enable Shizuku", color = pal.primaryAccent)
                             }
                         },
                         dismissButton = {

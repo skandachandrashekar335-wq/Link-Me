@@ -158,7 +158,7 @@ class BridgeForegroundService : Service() {
         batteryReceiver = null
         clipboardListener = null
         telemetryScheduler = null
-        BridgeNotificationListener.onNotificationEvent = null
+        ShizukuNotificationMirror.stop()
         NotificationCompanionBridge.onNotificationEvent = null
         BridgeActivityHub.onSendMediaAction = null
         BridgeActivityHub.onSendOpenUrl = null
@@ -848,8 +848,16 @@ class BridgeForegroundService : Service() {
                     }
                 }
             }
-            BridgeNotificationListener.onNotificationEvent = forwardNotificationEvent
             NotificationCompanionBridge.onNotificationEvent = forwardNotificationEvent
+            // Play-Protect-clean mirroring: read live notifications through Shizuku instead of
+            // declaring a NotificationListenerService (BIND_NOTIFICATION_LISTENER_SERVICE).
+            ShizukuNotificationMirror.start(serviceScope) { pkg ->
+                runCatching {
+                    @Suppress("DEPRECATION")
+                    packageManager.getApplicationInfo(pkg, 0)
+                }.map { info -> packageManager.getApplicationLabel(info).toString() }
+                    .getOrDefault(pkg.substringAfterLast('.'))
+            }
 
             onManualClipboardSyncRequested = {
                 serviceScope.launch {

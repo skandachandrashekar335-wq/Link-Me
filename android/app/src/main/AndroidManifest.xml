@@ -1,5 +1,16 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <!--
+      ZERO PLAY PROTECT FRAUD TRIGGERS — see AGENTS.md section 0, enforced by
+      :app:verifyPlayProtectCompliance. This manifest must never declare a sensitive-data service
+      binding (notification listener, accessibility, device admin), package-install or overlay
+      requests, SMS / call-log / contacts reads, or legacy storage / media read permissions.
+      Notification mirroring runs through Shizuku (ShizukuNotificationMirror), never a manifest
+      notification listener service. The only service-binding permission kept is the Quick Settings
+      tile permission, which SystemUI requires to bind .service.ClipboardTileService.
+    -->
 
     <!-- Bluetooth Low Energy (Wake / Discovery) -->
     <uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30" />
@@ -25,6 +36,25 @@
     <uses-permission android:name="android.permission.VIBRATE" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.CAMERA" />
+
+    <!--
+      Defensive removal: if any transitive AAR (or a future dependency bump) re-adds a Play Protect
+      fraud-protection trigger, strip it here instead of shipping it. File access already uses the
+      Storage Access Framework (OpenMultipleDocuments) and MediaStore.Downloads, both of which need
+      zero storage permissions.
+    -->
+    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" tools:node="remove" />
+    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" tools:node="remove" />
+    <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" tools:node="remove" />
+    <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" tools:node="remove" />
+    <uses-permission android:name="android.permission.READ_MEDIA_VIDEO" tools:node="remove" />
+    <uses-permission android:name="android.permission.READ_MEDIA_AUDIO" tools:node="remove" />
+    <uses-permission android:name="android.permission.READ_MEDIA_VISUAL_USER_SELECTED" tools:node="remove" />
+    <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" tools:node="remove" />
+    <uses-permission android:name="android.permission.RECEIVE_SMS" tools:node="remove" />
+    <uses-permission android:name="android.permission.READ_SMS" tools:node="remove" />
+    <uses-permission android:name="android.permission.READ_CALL_LOG" tools:node="remove" />
+    <uses-permission android:name="android.permission.READ_CONTACTS" tools:node="remove" />
 
     <uses-feature android:name="android.hardware.bluetooth_le" android:required="true" />
     <uses-feature android:name="android.hardware.camera" android:required="false" />
@@ -81,15 +111,11 @@
             android:exported="false"
             android:foregroundServiceType="mediaProjection" />
 
-        <service
-            android:name=".service.BridgeNotificationListener"
-            android:exported="true"
-            android:label="Link-Me Notification Listener"
-            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
-            <intent-filter>
-                <action android:name="android.service.notification.NotificationListenerService" />
-            </intent-filter>
-        </service>
+        <!--
+          Notification mirroring is intentionally not a manifest listener service: Play Protect
+          hard-blocks sideloaded installs that request notification-listener access, so
+          ShizukuNotificationMirror reads live notifications through Shizuku instead.
+        -->
 
         <service
             android:name=".service.ClipboardTileService"

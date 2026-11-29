@@ -54,19 +54,38 @@ jobs:
           mkdir -p "${ANDROID_HOME}/licenses"
           yes | "${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null 2>&1 || true
       - uses: gradle/actions/setup-gradle@v4
-      - name: Run Unit Tests & Assemble Debug APKs
+      - name: Unit Tests, Debug APK & Play Protect Compliance Gate
         run: |
-          ./gradlew :app:testDebugUnitTest :app:assembleDebug --no-daemon
-          MERGED_APP_MANIFEST="$(find app/build/intermediates/merged_manifests -name 'AndroidManifest.xml' | head -n 1)"
-          test -n "$MERGED_APP_MANIFEST"
-          for perm in \
-            android.permission.BIND_ACCESSIBILITY_SERVICE \
-            android.permission.BIND_DEVICE_ADMIN \
-            android.permission.REQUEST_INSTALL_PACKAGES \
-            android.permission.SYSTEM_ALERT_WINDOW; do
-            if grep -q "$perm" "$MERGED_APP_MANIFEST" app/src/main/AndroidManifest.xml; then
-              echo "ERROR: Play Protect restricted permission $perm found in :app manifest!"
+          ./gradlew :app:testDebugUnitTest :app:assembleDebug :app:verifyPlayProtectCompliance --no-daemon
+
+      - name: Inspect Debug APK Permissions (defence in depth)
+        run: |
+          BUILD_TOOLS_DIR="$(find "${ANDROID_HOME}/build-tools" -maxdepth 1 -mindepth 1 | sort -V | tail -n 1)"
+          AAPT2="${BUILD_TOOLS_DIR}/aapt2"
+          DEBUG_APK="$(find app/build/outputs/apk/debug -name '*.apk' | head -n 1)"
+          test -n "$DEBUG_APK"
+          "$AAPT2" dump permissions "$DEBUG_APK" > /tmp/debug-apk-perms.txt
+          "$AAPT2" dump xmltree "$DEBUG_APK" --file AndroidManifest.xml > /tmp/debug-apk-manifest.txt
+          cat /tmp/debug-apk-perms.txt
+          for marker in \
+            BIND_NOTIFICATION_LISTENER_SERVICE \
+            BIND_ACCESSIBILITY_SERVICE \
+            BIND_DEVICE_ADMIN \
+            REQUEST_INSTALL_PACKAGES \
+            SYSTEM_ALERT_WINDOW \
+            QUERY_ALL_PACKAGES \
+            RECEIVE_SMS \
+            READ_SMS \
+            READ_CALL_LOG \
+            READ_CONTACTS \
+            READ_EXTERNAL_STORAGE \
+            WRITE_EXTERNAL_STORAGE \
+            READ_MEDIA_IMAGES \
+            READ_MEDIA_VIDEO \
+            READ_MEDIA_AUDIO; do
+            if grep -q "$marker" /tmp/debug-apk-perms.txt /tmp/debug-apk-manifest.txt; then
+              echo "ERROR: Play Protect trigger $marker leaked into the debug APK!"
               exit 1
             fi
           done
-          echo "Verified :app manifest & merged manifest free of Play Protect high-risk permissions."
+          echo "Debug APK is free of Play Protect fraud-protection triggers."
